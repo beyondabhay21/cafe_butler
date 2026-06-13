@@ -2,136 +2,119 @@
 <sdf version="1.6">
   <world name="cafe_world">
 
-    <!-- Lighting -->
-    <include>
-      <uri>model://sun</uri>
-    </include>
-
-    <!-- Ground -->
-    <include>
-      <uri>model://ground_plane</uri>
-    </include>
+    <include><uri>model://sun</uri></include>
+    <include><uri>model://ground_plane</uri></include>
 
     <!-- Cafe walls -->
     <model name="cafe_walls">
       <static>true</static>
-      <!-- North wall -->
       <link name="north_wall">
         <pose>0 4 0.5 0 0 0</pose>
-        <collision name="collision">
-          <geometry><box><size>8 0.1 1</size></box></geometry>
-        </collision>
-        <visual name="visual">
-          <geometry><box><size>8 0.1 1</size></box></geometry>
-          <material>
-            <ambient>0.8 0.7 0.5 1</ambient>
-          </material>
-        </visual>
+        <collision name="c"><geometry><box><size>8 0.1 1</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>8 0.1 1</size></box></geometry>
+          <material><ambient>0.8 0.7 0.5 1</ambient></material></visual>
       </link>
-      <!-- South wall -->
       <link name="south_wall">
         <pose>0 -4 0.5 0 0 0</pose>
-        <collision name="collision">
-          <geometry><box><size>8 0.1 1</size></box></geometry>
-        </collision>
-        <visual name="visual">
-          <geometry><box><size>8 0.1 1</size></box></geometry>
-          <material><ambient>0.8 0.7 0.5 1</ambient></material>
-        </visual>
+        <collision name="c"><geometry><box><size>8 0.1 1</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>8 0.1 1</size></box></geometry>
+          <material><ambient>0.8 0.7 0.5 1</ambient></material></visual>
       </link>
-      <!-- East wall -->
       <link name="east_wall">
         <pose>4 0 0.5 0 0 0</pose>
-        <collision name="collision">
-          <geometry><box><size>0.1 8 1</size></box></geometry>
-        </collision>
-        <visual name="visual">
-          <geometry><box><size>0.1 8 1</size></box></geometry>
-          <material><ambient>0.8 0.7 0.5 1</ambient></material>
-        </visual>
+        <collision name="c"><geometry><box><size>0.1 8 1</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.1 8 1</size></box></geometry>
+          <material><ambient>0.8 0.7 0.5 1</ambient></material></visual>
       </link>
-      <!-- West wall -->
       <link name="west_wall">
         <pose>-4 0 0.5 0 0 0</pose>
-        <collision name="collision">
-          <geometry><box><size>0.1 8 1</size></box></geometry>
-        </collision>
-        <visual name="visual">
-          <geometry><box><size>0.1 8 1</size></box></geometry>
-          <material><ambient>0.8 0.7 0.5 1</ambient></material>
-        </visual>
+        <collision name="c"><geometry><box><size>0.1 8 1</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.1 8 1</size></box></geometry>
+          <material><ambient>0.8 0.7 0.5 1</ambient></material></visual>
       </link>
     </model>
 
-    <!-- Kitchen counter -->
-    <model name="kitchen">
+    <!-- Kitchen counter (pushed to wall, away from nav point x=2.0) -->
+    <model name="kitchen_counter">
       <static>true</static>
       <link name="counter">
-        <pose>2.5 0 0.4 0 0 0</pose>
-        <collision name="collision">
-          <geometry><box><size>1.0 2.0 0.8</size></box></geometry>
-        </collision>
-        <visual name="visual">
-          <geometry><box><size>1.0 2.0 0.8</size></box></geometry>
-          <material><ambient>0.5 0.3 0.1 1</ambient></material>
-        </visual>
+        <pose>3.2 0 0.4 0 0 0</pose>
+        <collision name="c"><geometry><box><size>1.2 2.0 0.8</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>1.2 2.0 0.8</size></box></geometry>
+          <material><ambient>0.5 0.3 0.1 1</ambient></material></visual>
       </link>
     </model>
 
-    <!-- Table 1 -->
-    <model name="table1">
+    <!-- Table 1 (nav point x=0, y=2.0) -->
+    <model name="table1_model">
       <static>true</static>
       <link name="top">
-        <pose>0 2.5 0.4 0 0 0</pose>
-        <collision name="collision">
-          <geometry><box><size>0.8 0.8 0.05</size></box></geometry>
-        </collision>
-        <visual name="visual">
-          <geometry><box><size>0.8 0.8 0.05</size></box></geometry>
-          <material><ambient>0.6 0.3 0.1 1</ambient></material>
-        </visual>
+        <pose>0 2.8 0.4 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.8 0.8 0.05</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.8 0.8 0.05</size></box></geometry>
+          <material><ambient>0.6 0.3 0.1 1</ambient></material></visual>
       </link>
     </model>
 
-    <!-- Table 2 -->
-    <model name="table2">
+    <!-- Table 2 (nav point x=-2.0, y=0) -->
+    <model name="table2_model">
       <static>true</static>
       <link name="top">
-        <pose>-2.5 0 0.4 0 0 0</pose>
-        <collision name="collision">
-          <geometry><box><size>0.8 0.8 0.05</size></box></geometry>
-        </collision>
-        <visual name="visual">
-          <geometry><box><size>0.8 0.8 0.05</size></box></geometry>
-          <material><ambient>0.6 0.3 0.1 1</ambient></material>
-        </visual>
+        <pose>-2.8 0 0.4 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.8 0.8 0.05</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.8 0.8 0.05</size></box></geometry>
+          <material><ambient>0.6 0.3 0.1 1</ambient></material></visual>
       </link>
     </model>
 
-    <!-- Table 3 -->
-    <model name="table3">
+    <!-- Table 3 (nav point x=0, y=-2.0) -->
+    <model name="table3_model">
       <static>true</static>
       <link name="top">
-        <pose>0 -2.5 0.4 0 0 0</pose>
-        <collision name="collision">
-          <geometry><box><size>0.8 0.8 0.05</size></box></geometry>
-        </collision>
-        <visual name="visual">
-          <geometry><box><size>0.8 0.8 0.05</size></box></geometry>
-          <material><ambient>0.6 0.3 0.1 1</ambient></material>
-        </visual>
+        <pose>0 -2.8 0.4 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.8 0.8 0.05</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.8 0.8 0.05</size></box></geometry>
+          <material><ambient>0.6 0.3 0.1 1</ambient></material></visual>
       </link>
     </model>
 
-    <!-- Home marker -->
+    <!-- Home marker (green square at origin) -->
     <model name="home_marker">
       <static>true</static>
       <link name="marker">
         <pose>0 0 0.01 0 0 0</pose>
-        <visual name="visual">
-          <geometry><box><size>0.5 0.5 0.02</size></box></geometry>
-          <material><ambient>0 1 0 1</ambient></material>
-        </visual>
+        <visual name="v"><geometry><box><size>0.5 0.5 0.02</size></box></geometry>
+          <material><ambient>0 1 0 1</ambient></material></visual>
+      </link>
+    </model>
+
+    <!-- Nav point markers (visual only) -->
+    <model name="kitchen_marker">
+      <static>true</static>
+      <link name="m"><pose>2.0 0 0.01 0 0 0</pose>
+        <visual name="v"><geometry><box><size>0.3 0.3 0.02</size></box></geometry>
+          <material><ambient>1 0 0 1</ambient></material></visual>
+      </link>
+    </model>
+    <model name="table1_marker">
+      <static>true</static>
+      <link name="m"><pose>0 2.0 0.01 0 0 0</pose>
+        <visual name="v"><geometry><box><size>0.3 0.3 0.02</size></box></geometry>
+          <material><ambient>0 0 1 1</ambient></material></visual>
+      </link>
+    </model>
+    <model name="table2_marker">
+      <static>true</static>
+      <link name="m"><pose>-2.0 0 0.01 0 0 0</pose>
+        <visual name="v"><geometry><box><size>0.3 0.3 0.02</size></box></geometry>
+          <material><ambient>0 0 1 1</ambient></material></visual>
+      </link>
+    </model>
+    <model name="table3_marker">
+      <static>true</static>
+      <link name="m"><pose>0 -2.0 0.01 0 0 0</pose>
+        <visual name="v"><geometry><box><size>0.3 0.3 0.02</size></box></geometry>
+          <material><ambient>0 0 1 1</ambient></material></visual>
       </link>
     </model>
 
