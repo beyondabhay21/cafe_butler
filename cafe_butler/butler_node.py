@@ -17,7 +17,6 @@ from action_msgs.msg import GoalStatus
 import threading
 import time
 
-# Named locations matching cafe.world coordinates
 LOCATIONS = {
     'home':    {'x':  0.0, 'y':  0.0},
     'kitchen': {'x':  2.0, 'y':  0.0},
@@ -52,14 +51,17 @@ class ButlerRobot(Node):
             String, '/butler/cancel', self._cancel_callback, 10,
             callback_group=self._cb_group)
 
-        self._state = 'IDLE'
-        self._orders = []
-        self._current_table = None
-        self._confirmed = False
-        self._cancelled = False
-        self._cancel_target = None
-        self._nav_event = threading.Event()
-        self._nav_success = False
+        self._state           = 'IDLE'
+        self._orders          = []
+        self._current_table   = None
+        self._confirmed       = False
+        self._cancelled       = False
+        self._cancel_target   = None
+        self._cancelled_tables = set()        # tables cancelled, to be skipped later
+        self._nav_event       = threading.Event()
+        self._nav_success     = False
+        self._goal_handle     = None
+        self._goal_handle_lock = threading.Lock()
 
         self.get_logger().info('Butler Robot Ready!')
         self._publish_status('IDLE - Waiting for orders')
@@ -75,9 +77,10 @@ class ButlerRobot(Node):
         if not valid:
             self.get_logger().error(f'Invalid tables: {tables}')
             return
-        self._orders = valid
-        self._cancelled = False
+        self._orders        = valid
+        self._cancelled     = False
         self._cancel_target = None
+        self._cancelled_tables = set()
         self.get_logger().info(f'Order received for: {self._orders}')
         threading.Thread(target=self._run_delivery, daemon=True).start()
 
@@ -88,13 +91,43 @@ class ButlerRobot(Node):
     def _cancel_callback(self, msg):
         table = msg.data.strip()
         self.get_logger().info(f'Cancel received for: {table}')
-        self._cancelled = True
-        self._cancel_target = table
+        self._cancelled_tables.add(table)
+
+        # Only abort the robot's CURRENT motion if the cancel applies to
+        # what it is doing right now. Otherwise, just remember it for
+        # the delivery loop to skip later (Milestone 7).
+        affects_active_nav = (
+            table == self._current_table
+            or (len(self._orders) == 1 and table == self._orders[0]
+                and self._current_table == 'kitchen')
+        )
+
+        if affects_active_nav:
+            self._cancelled     = True
+            self._cancel_target = table
+            self._abort_current_goal()
+        else:
+            self.get_logger().info(f'Queued cancel for upcoming table: {table}')
+            self._publish_status(f'Queued cancel for {table}')
+
+    # ── Goal abort ────────────────────────────────────────────────────────────
+
+    def _abort_current_goal(self):
+        """Cancel the currently running Nav2 goal so the robot stops moving."""
+        with self._goal_handle_lock:
+            if self._goal_handle is not None:
+                self.get_logger().info('Aborting active navigation goal...')
+                cancel_future = self._goal_handle.cancel_goal_async()
+                cancel_future.add_done_callback(self._on_goal_cancelled)
+
+    def _on_goal_cancelled(self, future):
+        self.get_logger().info('Navigation goal cancelled successfully.')
+        self._nav_success = False
+        self._nav_event.set()
 
     # ── Navigation ────────────────────────────────────────────────────────────
 
     def _navigate_to(self, location_name):
-        """Navigate to named location. Returns True on success."""
         if location_name not in LOCATIONS:
             return False
 
@@ -121,7 +154,6 @@ class ButlerRobot(Node):
         send_future = self._nav_client.send_goal_async(goal)
         send_future.add_done_callback(self._goal_response_cb)
 
-        # Block delivery thread until navigation completes
         self._nav_event.wait(timeout=120.0)
         return self._nav_success
 
@@ -131,22 +163,25 @@ class ButlerRobot(Node):
             self.get_logger().error('Goal rejected!')
             self._nav_event.set()
             return
+        with self._goal_handle_lock:
+            self._goal_handle = goal_handle
         result_future = goal_handle.get_result_async()
         result_future.add_done_callback(self._nav_result_cb)
 
     def _nav_result_cb(self, future):
+        with self._goal_handle_lock:
+            self._goal_handle = None
         status = future.result().status
         self._nav_success = (status == GoalStatus.STATUS_SUCCEEDED)
         if self._nav_success:
             self.get_logger().info('Navigation succeeded!')
         else:
-            self.get_logger().warn(f'Navigation failed. Status: {status}')
+            self.get_logger().warn(f'Navigation failed/cancelled. Status: {status}')
         self._nav_event.set()
 
     # ── Confirmation wait ─────────────────────────────────────────────────────
 
     def _wait_for_confirmation(self, location):
-        """Wait for human confirmation with timeout. Returns True if confirmed."""
         self._confirmed = False
         self._publish_status(f'Waiting for confirmation at {location}')
         self.get_logger().info(
@@ -155,6 +190,8 @@ class ButlerRobot(Node):
         while time.time() - start < CONFIRMATION_TIMEOUT:
             if self._confirmed:
                 return True
+            if self._cancelled:
+                return False
             time.sleep(0.3)
         self.get_logger().warn(f'Timeout at {location}!')
         return False
@@ -167,73 +204,91 @@ class ButlerRobot(Node):
 
         # ── Step 1: Go to kitchen ─────────────────────────────────────────────
         self._state = 'GOING_TO_KITCHEN'
+        self._current_table = 'kitchen'
 
-        # Milestone 4b: cancelled while going to kitchen
         if self._cancelled:
             self.get_logger().info('Cancelled before kitchen → going home')
             self._go_home()
             return
 
-        if not self._navigate_to('kitchen'):
+        reached_kitchen = self._navigate_to('kitchen')
+
+        if self._cancelled and self._cancel_target not in orders:
+            self.get_logger().info('Cancelled while going to kitchen → going home')
+            self._go_home()
+            return
+
+        if not reached_kitchen and not self._cancelled:
             self.get_logger().warn('Cannot reach kitchen → going home')
+            self._go_home()
+            return
+
+        if self._cancelled:
+            self.get_logger().info('Cancel detected after kitchen nav → going home')
             self._go_home()
             return
 
         # ── Step 2: Wait at kitchen ───────────────────────────────────────────
         self._state = 'WAITING_KITCHEN'
+        kitchen_ok = self._wait_for_confirmation('kitchen')
 
-        # Milestone 3a: kitchen timeout → go home directly
-        if not self._wait_for_confirmation('kitchen'):
-            self.get_logger().info('Kitchen timeout → going home')
+        if not kitchen_ok:
+            self.get_logger().info('Kitchen not confirmed (timeout or cancel) → going home')
             self._go_home()
             return
 
         # ── Step 3: Deliver to each table ─────────────────────────────────────
-        remaining = [t for t in orders if t != self._cancel_target]
+        for i, table in enumerate(orders):
 
-        for i, table in enumerate(remaining):
-
-            # Milestone 7: table cancelled → skip
-            if self._cancel_target == table:
+            # Milestone 7: skip any table cancelled at any point so far
+            if table in self._cancelled_tables:
                 self.get_logger().info(f'Skipping cancelled table: {table}')
+                self._publish_status(f'Skipping {table} - cancelled')
                 continue
 
-            # Milestone 4a: cancelled while going to table → kitchen → home
-            if self._cancelled and self._cancel_target not in remaining:
-                self.get_logger().info('Order cancelled → kitchen → home')
+            self._state         = 'GOING_TO_TABLE'
+            self._current_table = table
+            self._publish_status(f'Going to {table}')
+
+            reached_table = self._navigate_to(table)
+
+            # Milestone 4a: cancelled while going to THIS table
+            if self._cancelled and self._cancel_target == table:
+                self.get_logger().info(
+                    f'Cancelled while going to {table} → kitchen → home')
                 self._navigate_to('kitchen')
                 self._go_home()
                 return
 
-            self._state = 'GOING_TO_TABLE'
-            self._current_table = table
-            self._publish_status(f'Going to {table}')
-
-            if not self._navigate_to(table):
+            if not reached_table:
                 self.get_logger().warn(f'Cannot reach {table} → skipping')
                 continue
 
-            # Wait at table
+            # ── Wait at table ─────────────────────────────────────────────────
             self._state = 'WAITING_TABLE'
-            confirmed = self._wait_for_confirmation(table)
+            confirmed   = self._wait_for_confirmation(table)
+
+            if self._cancelled and self._cancel_target == table:
+                self.get_logger().info(
+                    f'Cancelled at {table} → kitchen → home')
+                self._navigate_to('kitchen')
+                self._go_home()
+                return
 
             if confirmed:
                 self.get_logger().info(f'Delivered to {table}!')
                 self._publish_status(f'Delivered to {table}')
             else:
-                # Milestone 6: no confirmation → move to next table
-                # Milestone 3b: last table + no confirm → go via kitchen
-                is_last = (i == len(remaining) - 1)
+                is_last = (i == len(orders) - 1)
                 if is_last and len(orders) == 1:
-                    # Single order, table timeout → return via kitchen (3b)
-                    self.get_logger().info('Single order table timeout → kitchen → home')
+                    self.get_logger().info(
+                        'Single order table timeout → kitchen → home')
                     self._navigate_to('kitchen')
                     self._go_home()
                     return
                 self.get_logger().info(f'No confirm at {table} → moving on')
 
         # ── Step 4: After all tables ──────────────────────────────────────────
-        # Milestones 6 & 7: multi-order → go to kitchen before home
         if len(orders) > 1:
             self.get_logger().info('Multi-order done → kitchen → home')
             self._navigate_to('kitchen')
@@ -244,17 +299,18 @@ class ButlerRobot(Node):
         self._state = 'RETURNING_HOME'
         self._publish_status('Returning home')
         self._navigate_to('home')
-        self._state = 'IDLE'
-        self._orders = []
+        self._state         = 'IDLE'
+        self._orders        = []
         self._current_table = None
-        self._confirmed = False
-        self._cancelled = False
+        self._confirmed     = False
+        self._cancelled     = False
         self._cancel_target = None
+        self._cancelled_tables = set()
         self._publish_status('IDLE - Ready for orders')
         self.get_logger().info('Back home! Ready.')
 
     def _publish_status(self, status):
-        msg = String()
+        msg      = String()
         msg.data = f'[{self._state}] {status}'
         self._status_pub.publish(msg)
         self.get_logger().info(f'STATUS: {status}')
@@ -262,7 +318,7 @@ class ButlerRobot(Node):
 
 def main(args=None):
     rclpy.init(args=args)
-    node = ButlerRobot()
+    node     = ButlerRobot()
     executor = MultiThreadedExecutor()
     executor.add_node(node)
     try:
